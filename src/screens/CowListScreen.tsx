@@ -4,13 +4,12 @@ import {
   StyleSheet,
   FlatList,
   SafeAreaView,
-  TouchableOpacity,
-  Text,
   ActivityIndicator,
   Platform,
-  StatusBar,
 } from 'react-native';
 import {useFocusEffect} from '@react-navigation/native';
+import type {StackScreenProps} from '@react-navigation/stack';
+import type {RootStackParamList} from '../types';
 import {Cow, CowStatus, CowFilters} from '../types';
 import {
   getAllCows,
@@ -19,17 +18,14 @@ import {
   getFilters,
   initializeSampleData,
 } from '../storage/cowStorage';
-import {CowListItem} from '../components/CowListItem';
-import {SearchBar} from '../components/SearchBar';
-import {FilterChips} from '../components/FilterChips';
-import {colors} from '../theme/colors';
-import {spacing, fontSize} from '../theme/spacing';
+import {CowListItem, FilterBar} from '../components/organisms';
+import {ScreenHeader} from '../components/molecules/ScreenHeader';
+import {AppText} from '../components/atoms';
+import {colors, spacing, layout, ANDROID_TOP_INSET} from '../theme';
 
-interface CowListScreenProps {
-  navigation: any;
-}
+type Props = StackScreenProps<RootStackParamList, 'CowList'>;
 
-export const CowListScreen: React.FC<CowListScreenProps> = ({navigation}) => {
+export const CowListScreen: React.FC<Props> = ({navigation}) => {
   const [cows, setCows] = useState<Cow[]>([]);
   const [filteredCows, setFilteredCows] = useState<Cow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -40,17 +36,31 @@ export const CowListScreen: React.FC<CowListScreenProps> = ({navigation}) => {
   });
   const [pens, setPens] = useState<string[]>([]);
 
-  // Initialize data and load cows
   useEffect(() => {
     const initialize = async () => {
       await initializeSampleData();
-      await loadCows();
-      await loadSavedFilters();
+      const saved = await getFilters();
+      const loadedFilters: CowFilters = {
+        searchQuery: saved.searchQuery ?? '',
+        status: saved.status as CowStatus | undefined,
+        pen: saved.pen,
+      };
+      setFilters(loadedFilters);
+      setLoading(true);
+      try {
+        const [allCows, allPens] = await Promise.all([getAllCows(), getAllPens()]);
+        setCows(allCows);
+        setPens(allPens);
+        applyFilters(allCows, loadedFilters);
+      } catch (error) {
+        console.error('Error loading cows:', error);
+      } finally {
+        setLoading(false);
+      }
     };
     initialize();
   }, []);
 
-  // Reload when screen comes into focus
   useFocusEffect(
     useCallback(() => {
       loadCows();
@@ -60,8 +70,7 @@ export const CowListScreen: React.FC<CowListScreenProps> = ({navigation}) => {
   const loadCows = async () => {
     try {
       setLoading(true);
-      const allCows = await getAllCows();
-      const allPens = await getAllPens();
+      const [allCows, allPens] = await Promise.all([getAllCows(), getAllPens()]);
       setCows(allCows);
       setPens(allPens);
       applyFilters(allCows, filters);
@@ -72,40 +81,18 @@ export const CowListScreen: React.FC<CowListScreenProps> = ({navigation}) => {
     }
   };
 
-  const loadSavedFilters = async () => {
-    try {
-      const savedFilters = await getFilters();
-      setFilters({
-        searchQuery: savedFilters.searchQuery || '',
-        status: savedFilters.status as CowStatus | undefined,
-        pen: savedFilters.pen,
-      });
-    } catch (error) {
-      console.error('Error loading filters:', error);
-    }
-  };
-
   const applyFilters = (cowsToFilter: Cow[], currentFilters: CowFilters) => {
     let filtered = [...cowsToFilter];
-
-    // Search filter
     if (currentFilters.searchQuery.trim()) {
       const query = currentFilters.searchQuery.toLowerCase().trim();
-      filtered = filtered.filter(cow =>
-        cow.earTag.toLowerCase().includes(query),
-      );
+      filtered = filtered.filter(cow => cow.earTag.toLowerCase().includes(query));
     }
-
-    // Status filter
     if (currentFilters.status) {
       filtered = filtered.filter(cow => cow.status === currentFilters.status);
     }
-
-    // Pen filter
     if (currentFilters.pen) {
       filtered = filtered.filter(cow => cow.pen === currentFilters.pen);
     }
-
     setFilteredCows(filtered);
   };
 
@@ -130,20 +117,12 @@ export const CowListScreen: React.FC<CowListScreenProps> = ({navigation}) => {
     saveFilters(newFilters);
   };
 
-  const handleCowPress = (cow: Cow) => {
-    navigation.navigate('CowDetail', {cowId: cow.id});
-  };
-
-  const handleAddPress = () => {
-    navigation.navigate('AddCow');
-  };
-
-  const topInset = Platform.OS === 'android' ? (StatusBar.currentHeight ?? 28) + spacing.sm : 0;
+  const useTopInset = Platform.OS === 'android';
 
   if (loading) {
     return (
       <SafeAreaView style={styles.container}>
-        <View style={[styles.loadingContainer, topInset > 0 && {paddingTop: topInset}]}>
+        <View style={[layout.centerContent, styles.container, useTopInset && styles.containerWithTopInset]}>
           <ActivityIndicator size="large" color={colors.primary} />
         </View>
       </SafeAreaView>
@@ -152,38 +131,41 @@ export const CowListScreen: React.FC<CowListScreenProps> = ({navigation}) => {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={[styles.header, topInset > 0 && {paddingTop: topInset}]}>
-        <Text style={styles.title}>Cow Catalog</Text>
-        <TouchableOpacity
-          style={styles.addButton}
-          onPress={handleAddPress}
-          activeOpacity={0.7}>
-          <Text style={styles.addButtonText}>+ Add Cow</Text>
-        </TouchableOpacity>
-      </View>
-
-      <SearchBar value={filters.searchQuery} onChangeText={handleSearchChange} />
-      <FilterChips
+      <ScreenHeader
+        title="Cow Catalog"
+        leftAction="none"
+        rightAction="button"
+        onRightPress={() => navigation.navigate('AddCow')}
+        rightLabel="+ Add Cow"
+        useTopInset={useTopInset}
+      />
+      <FilterBar
+        searchValue={filters.searchQuery}
+        onSearchChange={handleSearchChange}
         selectedStatus={filters.status}
         selectedPen={filters.pen}
         pens={pens}
         onStatusChange={handleStatusChange}
         onPenChange={handlePenChange}
       />
-
       <FlatList
         data={filteredCows}
         keyExtractor={item => item.id}
         renderItem={({item}) => (
-          <CowListItem cow={item} onPress={() => handleCowPress(item)} />
+          <CowListItem
+            cow={item}
+            onPress={() => navigation.navigate('CowDetail', {cowId: item.id})}
+          />
         )}
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Text style={styles.emptyTitle}>No cows found</Text>
-            <Text style={styles.emptyText}>
+          <View style={styles.empty}>
+            <AppText variant="lg" style={styles.emptyTitle}>
+              No cows found
+            </AppText>
+            <AppText variant="md" color="secondary" style={styles.emptySubtext}>
               Try adjusting your filters or add a new cow to get started.
-            </Text>
+            </AppText>
           </View>
         }
       />
@@ -196,76 +178,22 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    minHeight: 56,
-    backgroundColor: colors.surface,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: {width: 0, height: 1},
-        shadowOpacity: 0.06,
-        shadowRadius: 2,
-      },
-      android: {elevation: 2},
-    }),
-  },
-  title: {
-    fontSize: fontSize.xl,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  addButton: {
-    backgroundColor: colors.primary,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderRadius: 24,
-    minHeight: 40,
-    justifyContent: 'center',
-    ...Platform.select({
-      ios: {
-        shadowColor: colors.primary,
-        shadowOffset: {width: 0, height: 2},
-        shadowOpacity: 0.2,
-        shadowRadius: 4,
-      },
-      android: {elevation: 2},
-    }),
-  },
-  addButtonText: {
-    color: colors.surface,
-    fontSize: fontSize.md,
-    fontWeight: '700',
+  containerWithTopInset: {
+    paddingTop: ANDROID_TOP_INSET,
   },
   listContent: {
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
     paddingBottom: spacing.xl,
   },
-  emptyContainer: {
+  empty: {
     padding: spacing.xxl,
     alignItems: 'center',
   },
   emptyTitle: {
-    fontSize: fontSize.lg,
-    fontWeight: '600',
-    color: colors.text,
     marginBottom: spacing.xs,
   },
-  emptyText: {
-    fontSize: fontSize.md,
-    color: colors.textSecondary,
+  emptySubtext: {
     textAlign: 'center',
   },
 });

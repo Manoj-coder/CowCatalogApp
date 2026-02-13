@@ -1,27 +1,20 @@
 import React, {useState} from 'react';
-import {
-  View,
-  StyleSheet,
-  ScrollView,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  SafeAreaView,
-  Alert,
-  ActivityIndicator,
-  Platform,
-  StatusBar,
-} from 'react-native';
+import {View, StyleSheet, ScrollView, SafeAreaView, Alert, Platform} from 'react-native';
+import type {StackScreenProps} from '@react-navigation/stack';
+import type {RootStackParamList} from '../types';
 import {Cow, CowSex, CowStatus} from '../types';
-import {saveCow, earTagExists} from '../storage/cowStorage';
-import {colors} from '../theme/colors';
-import {spacing, fontSize, borderRadius} from '../theme/spacing';
+import {saveCow, earTagExists, saveEvent} from '../storage/cowStorage';
+import {ScreenHeader} from '../components/molecules/ScreenHeader';
+import {LabeledInput, RadioChips} from '../components/molecules';
+import {Card, Button, AppText} from '../components/atoms';
+import {colors, spacing} from '../theme';
 
-interface AddCowScreenProps {
-  navigation: any;
-}
+type Props = StackScreenProps<RootStackParamList, 'AddCow'>;
 
-export const AddCowScreen: React.FC<AddCowScreenProps> = ({navigation}) => {
+const SEX_OPTIONS: CowSex[] = ['Male', 'Female'];
+const STATUS_OPTIONS: CowStatus[] = ['Active', 'In Treatment', 'Deceased'];
+
+export const AddCowScreen: React.FC<Props> = ({navigation}) => {
   const [earTag, setEarTag] = useState('');
   const [sex, setSex] = useState<CowSex | ''>('');
   const [pen, setPen] = useState('');
@@ -32,44 +25,24 @@ export const AddCowScreen: React.FC<AddCowScreenProps> = ({navigation}) => {
 
   const validateForm = async (): Promise<boolean> => {
     const newErrors: Record<string, string> = {};
-
-    // Ear tag validation
     if (!earTag.trim()) {
       newErrors.earTag = 'Ear tag is required';
     } else {
       const exists = await earTagExists(earTag.trim());
-      if (exists) {
-        newErrors.earTag = 'Ear tag already exists';
-      }
+      if (exists) newErrors.earTag = 'Ear tag already exists';
     }
-
-    // Sex validation
-    if (!sex) {
-      newErrors.sex = 'Sex is required';
-    }
-
-    // Pen validation
-    if (!pen.trim()) {
-      newErrors.pen = 'Pen is required';
-    }
-
-    // Weight validation (optional but must be positive if provided)
+    if (!sex) newErrors.sex = 'Sex is required';
+    if (!pen.trim()) newErrors.pen = 'Pen is required';
     if (weight.trim()) {
-      const weightNum = parseFloat(weight);
-      if (isNaN(weightNum) || weightNum <= 0) {
-        newErrors.weight = 'Weight must be a positive number';
-      }
+      const w = parseFloat(weight);
+      if (isNaN(w) || w <= 0) newErrors.weight = 'Weight must be a positive number';
     }
-
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
   const handleSave = async () => {
-    if (!(await validateForm())) {
-      return;
-    }
-
+    if (!(await validateForm())) return;
     setLoading(true);
     try {
       const newCow: Cow = {
@@ -82,13 +55,19 @@ export const AddCowScreen: React.FC<AddCowScreenProps> = ({navigation}) => {
         lastEventDate: new Date().toISOString().split('T')[0],
         createdAt: new Date().toISOString().split('T')[0],
       };
-
       await saveCow(newCow);
-      Alert.alert('Success', 'Cow added successfully', [
-        {
-          text: 'OK',
-          onPress: () => navigation.goBack(),
-        },
+      if (newCow.weight != null) {
+        await saveEvent({
+          id: `ev-${newCow.id}-${Date.now()}`,
+          cowId: newCow.id,
+          type: 'Weight Check',
+          date: newCow.lastEventDate,
+          description: 'Initial weight recorded',
+          weight: newCow.weight,
+        });
+      }
+      Alert.alert('Done', 'Cow added to catalog.', [
+        {text: 'OK', onPress: () => navigation.goBack()},
       ]);
     } catch (error) {
       Alert.alert('Error', 'Failed to save cow. Please try again.');
@@ -98,176 +77,91 @@ export const AddCowScreen: React.FC<AddCowScreenProps> = ({navigation}) => {
     }
   };
 
-  const topInset = Platform.OS === 'android' ? (StatusBar.currentHeight ?? 28) + spacing.sm : 0;
+  const useTopInset = Platform.OS === 'android';
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={[styles.header, topInset > 0 && {paddingTop: topInset}]}>
-        <TouchableOpacity
-          style={styles.headerButton}
-          onPress={() => navigation.goBack()}
-          activeOpacity={0.7}>
-          <Text style={styles.cancelButton}>Cancel</Text>
-        </TouchableOpacity>
-        <View style={styles.titleContainer}>
-          <Text style={styles.title} numberOfLines={1}>
-            Add New Cow
-          </Text>
-        </View>
-        <View style={styles.headerButton} />
-      </View>
-
+      <ScreenHeader
+        title="Add New Cow"
+        leftAction="back"
+        onLeftPress={() => navigation.goBack()}
+        leftLabel="Cancel"
+        hideLeftArrow
+        useTopInset={useTopInset}
+      />
       <ScrollView
         style={styles.content}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
-        <View style={styles.formCard}>
-          <Text style={styles.formHint}>Fill in the details below to add a new cow to the catalog.</Text>
+        <Card>
+          <AppText variant="sm" color="secondary" style={styles.hint}>
+            Ear tag must be unique. All fields marked with * are required.
+          </AppText>
 
-          {/* Ear Tag */}
-          <View style={styles.field}>
-            <Text style={styles.label}>
-              Ear Tag <Text style={styles.required}>*</Text>
-            </Text>
-            <TextInput
-              style={[styles.input, errors.earTag && styles.inputError]}
-              value={earTag}
-              onChangeText={text => {
-                setEarTag(text);
-                if (errors.earTag) {
-                  setErrors({...errors, earTag: ''});
-                }
-              }}
-              placeholder="e.g. E-001"
-              placeholderTextColor={colors.textSecondary}
-              autoCapitalize="characters"
-            />
-            {errors.earTag && <Text style={styles.errorText}>{errors.earTag}</Text>}
-          </View>
+          <LabeledInput
+            label="Ear Tag"
+            required
+            error={errors.earTag}
+            value={earTag}
+            onChangeText={setEarTag}
+            onClearError={() => setErrors(e => ({...e, earTag: ''}))}
+            placeholder="e.g. E-001"
+            autoCapitalize="characters"
+          />
 
-          {/* Sex */}
-          <View style={styles.field}>
-            <Text style={styles.label}>
-              Sex <Text style={styles.required}>*</Text>
-            </Text>
-            <View style={styles.radioGroup}>
-              {(['Male', 'Female'] as CowSex[]).map(option => (
-                <TouchableOpacity
-                  key={option}
-                  activeOpacity={0.7}
-                  style={[
-                    styles.chip,
-                    sex === option && styles.chipSelectedPrimary,
-                  ]}
-                  onPress={() => {
-                    setSex(option);
-                    if (errors.sex) {
-                      setErrors({...errors, sex: ''});
-                    }
-                  }}>
-                  <Text
-                    style={[
-                      styles.chipText,
-                      sex === option && styles.chipTextSelectedWhite,
-                    ]}
-                    numberOfLines={1}>
-                    {option}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            {errors.sex && <Text style={styles.errorText}>{errors.sex}</Text>}
-          </View>
+          <RadioChips<CowSex>
+            label="Sex"
+            options={SEX_OPTIONS}
+            value={sex}
+            onChange={s => {
+              setSex(s);
+              if (errors.sex) setErrors(e => ({...e, sex: ''}));
+            }}
+          />
+          {errors.sex ? (
+            <AppText variant="error" color="error" style={styles.errorText}>
+              {errors.sex}
+            </AppText>
+          ) : null}
 
-          {/* Pen */}
-          <View style={styles.field}>
-            <Text style={styles.label}>
-              Pen <Text style={styles.required}>*</Text>
-            </Text>
-            <TextInput
-              style={[styles.input, errors.pen && styles.inputError]}
-              value={pen}
-              onChangeText={text => {
-                setPen(text);
-                if (errors.pen) {
-                  setErrors({...errors, pen: ''});
-                }
-              }}
-              placeholder="e.g. North Barn"
-              placeholderTextColor={colors.textSecondary}
-              autoCapitalize="words"
-            />
-            {errors.pen && <Text style={styles.errorText}>{errors.pen}</Text>}
-          </View>
+          <LabeledInput
+            label="Pen"
+            required
+            error={errors.pen}
+            value={pen}
+            onChangeText={setPen}
+            onClearError={() => setErrors(e => ({...e, pen: ''}))}
+            placeholder="e.g. North Barn"
+            autoCapitalize="words"
+          />
 
-          {/* Status */}
-          <View style={styles.field}>
-            <Text style={styles.label}>
-              Status <Text style={styles.required}>*</Text>
-            </Text>
-            <View style={styles.radioGroup}>
-              {(['Active', 'In Treatment', 'Deceased'] as CowStatus[]).map(option => {
-                const isSelected = status === option;
-                const statusBg = isSelected
-                  ? (option === 'Active' ? colors.active : option === 'In Treatment' ? colors.inTreatment : colors.deceased)
-                  : undefined;
-                return (
-                  <TouchableOpacity
-                    key={option}
-                    activeOpacity={0.7}
-                    style={[
-                      styles.chip,
-                      isSelected && {backgroundColor: statusBg, borderColor: statusBg},
-                    ]}
-                    onPress={() => setStatus(option)}>
-                    <Text
-                      style={[
-                        styles.chipText,
-                        isSelected && styles.chipTextSelectedWhite,
-                      ]}
-                      numberOfLines={1}>
-                      {option}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
+          <RadioChips<CowStatus>
+            label="Status"
+            options={STATUS_OPTIONS}
+            value={status}
+            onChange={setStatus}
+            getSelectedVariant={s => (s === 'Active' ? 'active' : s === 'In Treatment' ? 'inTreatment' : 'deceased')}
+          />
 
-          {/* Weight */}
-          <View style={styles.field}>
-            <Text style={styles.label}>
-              Weight (kg) <Text style={styles.optional}>(optional)</Text>
-            </Text>
-            <TextInput
-              style={[styles.input, errors.weight && styles.inputError]}
-              value={weight}
-              onChangeText={text => {
-                setWeight(text);
-                if (errors.weight) {
-                  setErrors({...errors, weight: ''});
-                }
-              }}
-              placeholder="e.g. 450"
-              placeholderTextColor={colors.textSecondary}
-              keyboardType="decimal-pad"
-            />
-            {errors.weight && <Text style={styles.errorText}>{errors.weight}</Text>}
-          </View>
+          <LabeledInput
+            label="Weight (kg)"
+            optional
+            error={errors.weight}
+            value={weight}
+            onChangeText={setWeight}
+            onClearError={() => setErrors(e => ({...e, weight: ''}))}
+            placeholder="e.g. 450"
+            keyboardType="decimal-pad"
+          />
 
-          <TouchableOpacity
-            style={[styles.saveCta, loading && styles.saveCtaDisabled]}
+          <Button
+            label="Add to catalog"
             onPress={handleSave}
-            disabled={loading}
-            activeOpacity={0.85}>
-            {loading ? (
-              <ActivityIndicator size="small" color={colors.surface} />
-            ) : (
-              <Text style={styles.saveCtaText}>Save cow</Text>
-            )}
-          </TouchableOpacity>
-        </View>
+            loading={loading}
+            style={styles.submitButton}
+          />
+        </Card>
       </ScrollView>
     </SafeAreaView>
   );
@@ -278,48 +172,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.md,
-    minHeight: 56,
-    backgroundColor: colors.surface,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: {width: 0, height: 1},
-        shadowOpacity: 0.06,
-        shadowRadius: 2,
-      },
-      android: {elevation: 2},
-    }),
-  },
-  headerButton: {
-    minWidth: 72,
-    minHeight: 44,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  titleContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: spacing.sm,
-  },
-  title: {
-    fontSize: fontSize.lg,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  cancelButton: {
-    fontSize: fontSize.md,
-    color: colors.textSecondary,
-    fontWeight: '500',
-  },
   content: {
     flex: 1,
   },
@@ -327,117 +179,16 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     paddingBottom: spacing.xxl,
   },
-  formCard: {
-    backgroundColor: colors.surface,
-    borderRadius: borderRadius.lg,
-    padding: spacing.lg,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: {width: 0, height: 2},
-        shadowOpacity: 0.06,
-        shadowRadius: 8,
-      },
-      android: {elevation: 3},
-    }),
-  },
-  formHint: {
-    fontSize: fontSize.sm,
-    color: colors.textSecondary,
+  hint: {
     marginBottom: spacing.lg,
     lineHeight: 20,
   },
-  field: {
-    marginBottom: spacing.lg,
-  },
-  label: {
-    fontSize: fontSize.md,
-    fontWeight: '600',
-    color: colors.text,
+  errorText: {
+    marginTop: -spacing.sm,
     marginBottom: spacing.sm,
   },
-  required: {
-    color: colors.error,
-  },
-  optional: {
-    fontWeight: '400',
-    color: colors.textSecondary,
-    fontSize: fontSize.sm,
-  },
-  input: {
-    backgroundColor: colors.background,
-    borderRadius: borderRadius.lg,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    minHeight: 48,
-    fontSize: fontSize.md,
-    color: colors.text,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-  },
-  inputError: {
-    borderColor: colors.error,
-    borderWidth: 1.5,
-    backgroundColor: '#FEF2F2',
-  },
-  errorText: {
-    color: colors.error,
-    fontSize: fontSize.sm,
-    marginTop: spacing.xs,
-  },
-  radioGroup: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
-  chip: {
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    minHeight: 40,
-    borderRadius: 24,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  chipSelectedPrimary: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  chipText: {
-    fontSize: fontSize.md,
-    color: colors.text,
-    fontWeight: '500',
-  },
-  chipTextSelectedWhite: {
-    color: colors.surface,
-    fontWeight: '600',
-  },
-  saveCta: {
-    backgroundColor: colors.primary,
-    borderRadius: borderRadius.lg,
-    paddingVertical: spacing.md,
-    alignItems: 'center',
-    justifyContent: 'center',
+  submitButton: {
     marginTop: spacing.sm,
     minHeight: 52,
-    ...Platform.select({
-      ios: {
-        shadowColor: colors.primary,
-        shadowOffset: {width: 0, height: 4},
-        shadowOpacity: 0.25,
-        shadowRadius: 6,
-      },
-      android: {elevation: 4},
-    }),
-  },
-  saveCtaDisabled: {
-    opacity: 0.7,
-  },
-  saveCtaText: {
-    fontSize: fontSize.md,
-    fontWeight: '700',
-    color: colors.surface,
   },
 });

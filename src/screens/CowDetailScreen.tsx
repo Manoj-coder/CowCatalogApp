@@ -1,37 +1,32 @@
-import React, {useState, useEffect} from 'react';
+import React, {useState, useCallback} from 'react';
 import {
   View,
   StyleSheet,
   ScrollView,
-  Text,
   SafeAreaView,
-  TouchableOpacity,
   ActivityIndicator,
   Platform,
-  StatusBar,
 } from 'react-native';
 import {useFocusEffect} from '@react-navigation/native';
+import type {StackScreenProps} from '@react-navigation/stack';
+import type {RootStackParamList} from '../types';
 import {Cow, Event} from '../types';
 import {getCowById, getCowEvents} from '../storage/cowStorage';
-import {colors} from '../theme/colors';
-import {spacing, fontSize, borderRadius} from '../theme/spacing';
+import {ScreenHeader} from '../components/molecules/ScreenHeader';
+import {CowDetailCard, EventTimeline} from '../components/organisms';
+import {Card, AppText} from '../components/atoms';
+import {colors, spacing, layout, ANDROID_TOP_INSET} from '../theme';
 
-interface CowDetailScreenProps {
-  route: {params: {cowId: string}};
-  navigation: any;
-}
+type Props = StackScreenProps<RootStackParamList, 'CowDetail'>;
 
-export const CowDetailScreen: React.FC<CowDetailScreenProps> = ({
-  route,
-  navigation,
-}) => {
+export const CowDetailScreen: React.FC<Props> = ({route, navigation}) => {
   const {cowId} = route.params;
   const [cow, setCow] = useState<Cow | null>(null);
   const [events, setEvents] = useState<Event[]>([]);
   const [loading, setLoading] = useState(true);
 
   useFocusEffect(
-    React.useCallback(() => {
+    useCallback(() => {
       loadCowData();
     }, [cowId]),
   );
@@ -39,8 +34,10 @@ export const CowDetailScreen: React.FC<CowDetailScreenProps> = ({
   const loadCowData = async () => {
     try {
       setLoading(true);
-      const cowData = await getCowById(cowId);
-      const cowEvents = await getCowEvents(cowId);
+      const [cowData, cowEvents] = await Promise.all([
+        getCowById(cowId),
+        getCowEvents(cowId),
+      ]);
       setCow(cowData);
       setEvents(cowEvents);
     } catch (error) {
@@ -50,82 +47,28 @@ export const CowDetailScreen: React.FC<CowDetailScreenProps> = ({
     }
   };
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'Active':
-        return colors.active;
-      case 'In Treatment':
-        return colors.inTreatment;
-      case 'Deceased':
-        return colors.deceased;
-      default:
-        return colors.textSecondary;
-    }
-  };
-
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString('en-US', {
-      month: 'long',
-      day: 'numeric',
-      year: 'numeric',
-    });
-  };
-
-  const calculateDailyWeightGain = (): number | null => {
-    if (!cow?.weight || events.length < 2) {
-      return null;
-    }
-
+  const dailyWeightGain = ((): number | null => {
+    if (!cow?.weight || events.length < 2) return null;
     const weightEvents = events
-      .filter(e => e.type === 'Weight Check' && e.weight)
+      .filter(e => e.type === 'Weight Check' && e.weight != null)
       .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-
-    if (weightEvents.length < 2) {
-      return null;
-    }
-
+    if (weightEvents.length < 2) return null;
     const latest = weightEvents[weightEvents.length - 1];
     const previous = weightEvents[weightEvents.length - 2];
-
-    if (!latest.weight || !previous.weight) {
-      return null;
-    }
-
+    if (latest.weight == null || previous.weight == null) return null;
     const daysDiff =
       (new Date(latest.date).getTime() - new Date(previous.date).getTime()) /
       (1000 * 60 * 60 * 24);
+    if (daysDiff === 0) return null;
+    return (latest.weight - previous.weight) / daysDiff;
+  })();
 
-    if (daysDiff === 0) {
-      return null;
-    }
-
-    const weightDiff = latest.weight - previous.weight;
-    return weightDiff / daysDiff;
-  };
-
-  const getEventIcon = (type: string) => {
-    switch (type) {
-      case 'Weight Check':
-        return '⚖️';
-      case 'Treatment':
-        return '💉';
-      case 'Moved':
-        return '🚚';
-      case 'Death':
-        return '💀';
-      default:
-        return '📋';
-    }
-  };
-
-  const topInset = Platform.OS === 'android' ? (StatusBar.currentHeight ?? 28) + spacing.sm : 0;
-  const headerStyle = topInset > 0 ? [styles.header, {paddingTop: topInset}] : styles.header;
+  const useTopInset = Platform.OS === 'android';
 
   if (loading) {
     return (
       <SafeAreaView style={styles.container}>
-        <View style={[styles.loadingContainer, topInset > 0 && {paddingTop: topInset}]}>
+        <View style={[layout.centerContent, styles.container, useTopInset && styles.containerWithTopInset]}>
           <ActivityIndicator size="large" color={colors.primary} />
         </View>
       </SafeAreaView>
@@ -135,120 +78,50 @@ export const CowDetailScreen: React.FC<CowDetailScreenProps> = ({
   if (!cow) {
     return (
       <SafeAreaView style={styles.container}>
-        <View style={[styles.loadingContainer, topInset > 0 && {paddingTop: topInset}]}>
-          <Text style={styles.errorText}>Cow not found</Text>
+        <View style={[layout.centerContent, styles.container, useTopInset && styles.containerWithTopInset]}>
+          <AppText variant="lg" color="error">
+            Cow not found
+          </AppText>
         </View>
       </SafeAreaView>
     );
   }
 
-  const dailyWeightGain = calculateDailyWeightGain();
+  const infoRows: Array<{label: string; value: string | number; valueColor?: 'default' | 'secondary' | 'success' | 'error'}> = [
+    {label: 'Ear Tag:', value: cow.earTag},
+    {label: 'Sex:', value: cow.sex},
+    {label: 'Pen:', value: cow.pen},
+  ];
+  if (cow.weight != null) {
+    infoRows.push({label: 'Current Weight:', value: `${cow.weight} kg`});
+  }
+  if (dailyWeightGain !== null) {
+    const valueColor = dailyWeightGain >= 0 ? 'success' : 'error';
+    const value = `${dailyWeightGain >= 0 ? '+' : ''}${dailyWeightGain.toFixed(2)} kg/day`;
+    infoRows.push({label: 'Daily Weight Gain:', value, valueColor});
+  }
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={headerStyle}>
-        <TouchableOpacity
-          style={styles.backButtonTouchable}
-          onPress={() => navigation.goBack()}
-          activeOpacity={0.7}>
-          <Text style={styles.backArrow}>‹</Text>
-          <Text style={styles.backLabel}>Back</Text>
-        </TouchableOpacity>
-        <View style={styles.titleContainer}>
-          <Text style={styles.headerTitle} numberOfLines={1}>
-            Cow Details
-          </Text>
-        </View>
-        <View style={styles.headerButton} />
-      </View>
-
+      <ScreenHeader
+        title="Cow Details"
+        leftAction="back"
+        onLeftPress={() => navigation.goBack()}
+        leftLabel="Back"
+        useTopInset={useTopInset}
+      />
       <ScrollView style={styles.content} contentContainerStyle={styles.scrollContent}>
-        {/* Basic Information Card */}
-        <View style={styles.card}>
-          <View style={styles.cardHeader}>
-            <Text style={styles.cardTitle}>Basic Information</Text>
-            <View
-              style={[
-                styles.statusBadge,
-                {backgroundColor: getStatusColor(cow.status)},
-              ]}>
-              <Text style={styles.statusText}>{cow.status}</Text>
-            </View>
-          </View>
-
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Ear Tag:</Text>
-            <Text style={styles.infoValue}>{cow.earTag}</Text>
-          </View>
-
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Sex:</Text>
-            <Text style={styles.infoValue}>{cow.sex}</Text>
-          </View>
-
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Pen:</Text>
-            <Text style={styles.infoValue}>{cow.pen}</Text>
-          </View>
-
-          {cow.weight && (
-            <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>Current Weight:</Text>
-              <Text style={styles.infoValue}>{cow.weight} kg</Text>
-            </View>
-          )}
-
-          {dailyWeightGain !== null && (
-            <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>Daily Weight Gain:</Text>
-              <Text
-                style={[
-                  styles.infoValue,
-                  dailyWeightGain >= 0 ? styles.positiveGain : styles.negativeGain,
-                ]}>
-                {dailyWeightGain > 0 ? '+' : ''}
-                {dailyWeightGain.toFixed(2)} kg/day
-              </Text>
-            </View>
-          )}
-        </View>
-
-        {/* Timeline Card */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Recent Events</Text>
-          {events.length === 0 ? (
-            <View style={styles.emptyTimeline}>
-              <Text style={styles.emptyText}>No events recorded yet.</Text>
-              <Text style={styles.emptySubtext}>Events will appear here when added.</Text>
-            </View>
-          ) : (
-            <View style={styles.timeline}>
-              {events.map((event, index) => (
-                <View key={event.id} style={styles.timelineItem}>
-                  <View style={styles.timelineIcon}>
-                    <Text style={styles.iconText}>{getEventIcon(event.type)}</Text>
-                  </View>
-                  <View style={styles.timelineContent}>
-                    <View style={styles.timelineHeader}>
-                      <Text style={styles.eventType}>{event.type}</Text>
-                      <Text style={styles.eventDate}>{formatDate(event.date)}</Text>
-                    </View>
-                    <Text style={styles.eventDescription}>{event.description}</Text>
-                    {event.weight && (
-                      <Text style={styles.eventDetail}>Weight: {event.weight} kg</Text>
-                    )}
-                    {event.type === 'Moved' && event.previousPen && event.newPen && (
-                      <Text style={styles.eventDetail}>
-                        Moved from {event.previousPen} to {event.newPen}
-                      </Text>
-                    )}
-                  </View>
-                  {index < events.length - 1 && <View style={styles.timelineLine} />}
-                </View>
-              ))}
-            </View>
-          )}
-        </View>
+        <CowDetailCard
+          title="Basic Information"
+          status={cow.status}
+          rows={infoRows}
+        />
+        <Card>
+          <AppText variant="lg" style={styles.timelineTitle}>
+            Recent Events
+          </AppText>
+          <EventTimeline events={events} />
+        </Card>
       </ScrollView>
     </SafeAreaView>
   );
@@ -259,66 +132,8 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.md,
-    minHeight: 56,
-    backgroundColor: colors.surface,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: {width: 0, height: 1},
-        shadowOpacity: 0.06,
-        shadowRadius: 2,
-      },
-      android: {elevation: 2},
-    }),
-  },
-  headerButton: {
-    minWidth: 72,
-    minHeight: 44,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  backButtonTouchable: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minWidth: 72,
-    minHeight: 44,
-    paddingLeft: spacing.xs,
-  },
-  backArrow: {
-    fontSize: 28,
-    color: colors.primary,
-    fontWeight: '300',
-    marginRight: 2,
-    lineHeight: 32,
-  },
-  backLabel: {
-    fontSize: fontSize.md,
-    color: colors.primary,
-    fontWeight: '600',
-  },
-  titleContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: spacing.sm,
-  },
-  headerTitle: {
-    fontSize: fontSize.lg,
-    fontWeight: '700',
-    color: colors.text,
+  containerWithTopInset: {
+    paddingTop: ANDROID_TOP_INSET,
   },
   content: {
     flex: 1,
@@ -327,140 +142,7 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     paddingBottom: spacing.xxl,
   },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: borderRadius.lg,
-    padding: spacing.lg,
-    marginBottom: spacing.lg,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: {width: 0, height: 2},
-        shadowOpacity: 0.06,
-        shadowRadius: 8,
-      },
-      android: {elevation: 3},
-    }),
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.md,
-  },
-  cardTitle: {
-    fontSize: fontSize.lg,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  statusBadge: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: 14,
-  },
-  statusText: {
-    color: colors.surface,
-    fontSize: fontSize.xs,
-    fontWeight: '600',
-  },
-  infoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.borderLight,
-  },
-  infoLabel: {
-    fontSize: fontSize.md,
-    color: colors.textSecondary,
-  },
-  infoValue: {
-    fontSize: fontSize.md,
-    color: colors.text,
-    fontWeight: '500',
-  },
-  positiveGain: {
-    color: colors.success,
-  },
-  negativeGain: {
-    color: colors.error,
-  },
-  timeline: {
-    marginTop: spacing.sm,
-  },
-  timelineItem: {
-    flexDirection: 'row',
-    marginBottom: spacing.md,
-    position: 'relative',
-  },
-  timelineIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.background,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: spacing.md,
-  },
-  iconText: {
-    fontSize: fontSize.lg,
-  },
-  timelineContent: {
-    flex: 1,
-    paddingBottom: spacing.md,
-  },
-  timelineHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.xs,
-  },
-  eventType: {
-    fontSize: fontSize.md,
-    fontWeight: '600',
-    color: colors.text,
-  },
-  eventDate: {
-    fontSize: fontSize.sm,
-    color: colors.textSecondary,
-  },
-  eventDescription: {
-    fontSize: fontSize.sm,
-    color: colors.text,
-    marginBottom: spacing.xs,
-  },
-  eventDetail: {
-    fontSize: fontSize.xs,
-    color: colors.textSecondary,
-    fontStyle: 'italic',
-  },
-  timelineLine: {
-    position: 'absolute',
-    left: 20,
-    top: 40,
-    width: 2,
-    height: '100%',
-    backgroundColor: colors.borderLight,
-  },
-  emptyTimeline: {
-    padding: spacing.xl,
-    alignItems: 'center',
-  },
-  emptyText: {
-    fontSize: fontSize.md,
-    color: colors.textSecondary,
-    marginBottom: spacing.xs,
-  },
-  emptySubtext: {
-    fontSize: fontSize.sm,
-    color: colors.textSecondary,
-  },
-  errorText: {
-    fontSize: fontSize.lg,
-    color: colors.error,
+  timelineTitle: {
+    marginBottom: spacing.sm,
   },
 });

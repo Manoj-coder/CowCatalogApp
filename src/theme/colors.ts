@@ -17,3 +17,16 @@ export const colors = {
   inTreatment: '#EA580C',
   deceased: '#6B7280',
 };
+
+export function getStatusColor(status: string): string {
+  switch (status) {
+    case 'Active':
+      return colors.active;
+    case 'In Treatment':
+      return colors.inTreatment;
+    case 'Deceased':
+      return colors.deceased;
+    default:
+      return colors.textSecondary;
+  }
+}

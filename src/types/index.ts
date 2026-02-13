@@ -35,3 +35,10 @@ export interface CowFilters {
   status?: CowStatus;
   pen?: string;
 }
+
+export interface RootStackParamList {
+  CowList: undefined;
+  AddCow: undefined;
+  CowDetail: {cowId: string};
+  [key: string]: object | undefined;
+}

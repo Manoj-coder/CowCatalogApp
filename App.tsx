@@ -1,26 +1,25 @@
 /**
- * Cow Catalog App - Main Entry Point
- * React Native CLI (no Expo)
+ * Cow Catalog App
+ * React Native CLI, no Expo.
  */
 
 import React from 'react';
+import {StatusBar} from 'react-native';
 import {NavigationContainer} from '@react-navigation/native';
+import {colors} from './src/theme';
 import {createStackNavigator} from '@react-navigation/stack';
+import type {RootStackParamList} from './src/types';
 import {CowListScreen} from './src/screens/CowListScreen';
 import {AddCowScreen} from './src/screens/AddCowScreen';
 import {CowDetailScreen} from './src/screens/CowDetailScreen';
-
-export type RootStackParamList = {
-  CowList: undefined;
-  AddCow: undefined;
-  CowDetail: {cowId: string};
-};
 
 const Stack = createStackNavigator<RootStackParamList>();
 
 function App(): React.JSX.Element {
   return (
-    <NavigationContainer>
+    <>
+      <StatusBar barStyle="dark-content" backgroundColor={colors.surface} />
+      <NavigationContainer>
       <Stack.Navigator
         initialRouteName="CowList"
         screenOptions={{
@@ -31,6 +30,7 @@ function App(): React.JSX.Element {
         <Stack.Screen name="CowDetail" component={CowDetailScreen} />
       </Stack.Navigator>
     </NavigationContainer>
+    </>
   );
 }
 
